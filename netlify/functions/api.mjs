@@ -54,7 +54,7 @@ async function xlsx(){
  const content=Buffer.from(await w.xlsx.writeBuffer()).toString('base64');
  return {statusCode:200,isBase64Encoded:true,headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="SK-Herdersem-tornooien.xlsx"','Cache-Control':'no-store'},body:content};
 }
-export const handler=async(event)=>{
+const legacyHandler=async(event)=>{
  try{
   const path=(event.path||'').replace(/^\/\.netlify\/functions\/api/,'').replace(/^\/api/,'')||'/';
   const method=event.httpMethod;const isAdmin=admin(event);
@@ -104,3 +104,26 @@ export const handler=async(event)=>{
   return error('Onbekende route',404);
  }catch(e){return error(e?.message||'Serverfout',400)}
 };
+
+
+/**
+ * Netlify Functions v2 entrypoint.
+ * Uses the Request/Response API so Netlify Blobs receives its site-scoped
+ * credentials automatically, rather than relying on legacy Lambda compatibility.
+ */
+export default async function handler(request, context) {
+  const url = new URL(request.url);
+  const bytes = ['GET', 'HEAD'].includes(request.method) ? '' : await request.text();
+  const event = {
+    httpMethod: request.method,
+    path: url.pathname,
+    body: bytes,
+    headers: Object.fromEntries([...request.headers].map(([key, value]) => [key.toLowerCase(), value])),
+  };
+  const result = await legacyHandler(event);
+  const headers = new Headers(result.headers || {});
+  const body = result.isBase64Encoded
+    ? Uint8Array.from(Buffer.from(result.body, 'base64'))
+    : result.body ?? '';
+  return new Response(body, { status: result.statusCode ?? 200, headers });
+}
